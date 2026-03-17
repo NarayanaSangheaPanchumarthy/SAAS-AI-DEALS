@@ -1,0 +1,153 @@
+{
+  "design_system": {
+    "identity": {
+      "name": "SaaS Deals Intelligence Platform",
+      "tone": "Premium, Insightful, High-Tech, Trustworthy",
+      "aesthetic": "Dark Mode, Glassmorphism, Stripe-esque, Neon Accents",
+      "target_audience": "Startup founders, Marketers, Freelancers, Agencies, Indie hackers"
+    },
+    "typography": {
+      "font_family": {
+        "sans": "Inter, sans-serif",
+        "mono": "JetBrains Mono, monospace",
+        "display": "Cal Sans, sans-serif"
+      },
+      "scale": {
+        "h1": "text-4xl md:text-6xl font-bold tracking-tight",
+        "h2": "text-3xl md:text-4xl font-semibold tracking-tight",
+        "h3": "text-2xl font-semibold tracking-tight",
+        "body": "text-base leading-relaxed text-muted-foreground",
+        "small": "text-sm font-medium leading-none",
+        "tiny": "text-xs font-medium uppercase tracking-wider"
+      }
+    },
+    "colors": {
+      "theme": "dark",
+      "palette": {
+        "background": "#09090b",
+        "foreground": "#fafafa",
+        "card": "#18181b",
+        "card_foreground": "#fafafa",
+        "popover": "#09090b",
+        "popover_foreground": "#fafafa",
+        "primary": "#fafafa",
+        "primary_foreground": "#18181b",
+        "secondary": "#27272a",
+        "secondary_foreground": "#fafafa",
+        "muted": "#27272a",
+        "muted_foreground": "#a1a1aa",
+        "accent": "#27272a",
+        "accent_foreground": "#fafafa",
+        "destructive": "#7f1d1d",
+        "destructive_foreground": "#fafafa",
+        "border": "#27272a",
+        "input": "#27272a",
+        "ring": "#d4d4d8"
+      },
+      "brand_accents": {
+        "ai_glow": "#8b5cf6",
+        "deal_success": "#10b981",
+        "deal_hot": "#f59e0b",
+        "deal_expired": "#ef4444"
+      },
+      "gradients": {
+        "hero": "bg-gradient-to-b from-zinc-900 to-zinc-950",
+        "glass": "bg-zinc-950/50 backdrop-blur-xl border-white/10",
+        "ai_panel": "bg-gradient-to-br from-violet-950/20 to-zinc-950/50 border-violet-500/20"
+      }
+    },
+    "layout": {
+      "spacing": {
+        "container_padding": "p-6 md:p-8 lg:p-12",
+        "section_gap": "gap-8 md:gap-12",
+        "component_gap": "gap-4"
+      },
+      "grid_system": {
+        "dashboard": "grid grid-cols-1 md:grid-cols-12 gap-6",
+        "bento_deals": "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6",
+        "sidebar_width": "w-64"
+      },
+      "radius": {
+        "default": "rounded-xl",
+        "card": "rounded-xl",
+        "button": "rounded-md"
+      }
+    },
+    "components": {
+      "buttons": {
+        "primary": "bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/20 transition-all duration-300",
+        "secondary": "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        "ghost": "hover:bg-accent hover:text-accent-foreground",
+        "outline": "border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+      },
+      "cards": {
+        "base": "bg-card text-card-foreground border border-border shadow-sm hover:shadow-md transition-all duration-300 hover:border-primary/20",
+        "glass": "bg-zinc-900/40 backdrop-blur-md border border-white/5 shadow-xl"
+      },
+      "inputs": {
+        "base": "bg-zinc-900/50 border-zinc-800 focus:border-primary focus:ring-1 focus:ring-primary/50 transition-all duration-200"
+      }
+    },
+    "visual_enhancers": {
+      "shadows": {
+        "glow": "shadow-[0_0_20px_-5px_rgba(139,92,246,0.3)]",
+        "subtle": "shadow-sm"
+      },
+      "animations": {
+        "hover_lift": "hover:-translate-y-1 transition-transform duration-300 ease-out",
+        "fade_in": "animate-in fade-in duration-500",
+        "slide_up": "animate-in slide-in-from-bottom-4 duration-500"
+      },
+      "borders": {
+        "subtle": "border border-white/5",
+        "highlight": "border border-primary/20"
+      }
+    },
+    "assets": {
+      "images": {
+        "hero_background": "https://images.unsplash.com/photo-1737505599162-d9932323a889?crop=entropy&cs=srgb&fm=jpg&q=85",
+        "abstract_mesh": "https://images.unsplash.com/photo-1772050138768-2107c6e62a03?crop=entropy&cs=srgb&fm=jpg&q=85",
+        "office_dark": "https://images.unsplash.com/photo-1648500847390-7792256bb95a?crop=entropy&cs=srgb&fm=jpg&q=85",
+        "meeting_room": "https://images.unsplash.com/photo-1771270759486-1f7703945072?crop=entropy&cs=srgb&fm=jpg&q=85"
+      },
+      "icons": {
+        "library": "lucide-react",
+        "style": "stroke-width={1.5} className='w-5 h-5'"
+      }
+    },
+    "accessibility": {
+      "contrast": "Ensure text meets WCAG AA standards (4.5:1 for normal text).",
+      "focus_states": "Visible focus rings on all interactive elements.",
+      "aria_labels": "Required for icon-only buttons."
+    }
+  },
+  "implementation_guide": {
+    "file_structure": {
+      "components": "/app/frontend/src/components/ui",
+      "pages": "/app/frontend/src/pages",
+      "layouts": "/app/frontend/src/layouts"
+    },
+    "rules": [
+      "Use 'lucide-react' for icons.",
+      "Use 'recharts' for data visualization.",
+      "Use 'framer-motion' for complex animations (if needed), otherwise Tailwind animate.",
+      "Ensure all components are responsive (mobile-first).",
+      "Use 'clsx' and 'tailwind-merge' for class conditional logic.",
+      "Do not use inline styles; use Tailwind classes.",
+      "Implement a 'Sidebar' layout for the dashboard.",
+      "Use 'Sonner' for toast notifications."
+    ]
+  },
+  "universal_guidelines": {
+    "general": [
+      "Avoid generic 'AI slop' designs; aim for bespoke, high-end feel.",
+      "Dark colors should be rich (zinc-950), not just pure black.",
+      "Use glassmorphism sparingly for emphasis (e.g., sticky headers, modal overlays).",
+      "Micro-interactions are mandatory for all clickable elements.",
+      "Spacing should be generous; avoid cramped layouts."
+    ],
+    "testing": [
+      "All interactive elements must have a 'data-testid' attribute."
+    ]
+  }
+}
