@@ -490,6 +490,10 @@ async def login(credentials: UserLogin):
     if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
+    # Check if user is banned
+    if user.get("is_banned", False):
+        raise HTTPException(status_code=403, detail="Account has been suspended")
+    
     if not verify_password(credentials.password, user.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
@@ -502,6 +506,8 @@ async def login(credentials: UserLogin):
             email=user["email"],
             name=user["name"],
             is_pro=user.get("is_pro", False),
+            is_admin=user.get("is_admin", False),
+            is_banned=user.get("is_banned", False),
             interests=user.get("interests", []),
             created_at=user.get("created_at", "")
         )
@@ -514,6 +520,8 @@ async def get_me(user: dict = Depends(get_current_user)):
         email=user["email"],
         name=user["name"],
         is_pro=user.get("is_pro", False),
+        is_admin=user.get("is_admin", False),
+        is_banned=user.get("is_banned", False),
         interests=user.get("interests", []),
         created_at=user.get("created_at", "")
     )
