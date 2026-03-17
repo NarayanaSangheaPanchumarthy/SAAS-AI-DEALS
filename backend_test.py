@@ -323,6 +323,262 @@ class SaaSDealsAPITester:
         )
         return success
 
+    def test_faq_endpoint(self):
+        """Test FAQ endpoint"""
+        success, response = self.run_test(
+            "Get FAQ Items",
+            "GET",
+            "faq",
+            200
+        )
+        
+        if success and 'faqs' in response and len(response['faqs']) > 0:
+            self.log_test("FAQ Has Data", True, f"Found {len(response['faqs'])} FAQ items")
+            return True
+        elif success:
+            self.log_test("FAQ Has Data", False, "No FAQ items found")
+        return False
+
+    def test_chatbot_message(self):
+        """Test AI chatbot message endpoint"""
+        message_data = {
+            "message": "What is this platform?",
+            "session_id": "test_session_123"
+        }
+        
+        success, response = self.run_test(
+            "Send Chatbot Message",
+            "POST",
+            "chatbot/message",
+            200,
+            data=message_data
+        )
+        
+        if success and 'response' in response and 'session_id' in response:
+            self.log_test("Chatbot Response Valid", True, "Got valid chatbot response")
+            return True
+        elif success:
+            self.log_test("Chatbot Response Valid", False, "Missing response data")
+        return False
+
+    def test_deal_submission(self):
+        """Test deal submission for approval"""
+        deal_data = {
+            "name": "Test Deal Submission",
+            "description": "This is a test deal submission for approval testing",
+            "original_price": 100.0,
+            "deal_price": 50.0,
+            "category": "AI",
+            "is_lifetime": True,
+            "website_url": "https://example.com",
+            "features": ["Feature 1", "Feature 2", "Feature 3"],
+            "image_url": "https://example.com/image.jpg"
+        }
+        
+        success, response = self.run_test(
+            "Submit Deal for Approval",
+            "POST",
+            "deals/submit",
+            200,
+            data=deal_data
+        )
+        
+        if success and 'submission_id' in response:
+            self.submission_id = response['submission_id']
+            return True
+        return False
+
+    def test_my_submissions(self):
+        """Test get user's deal submissions"""
+        success, response = self.run_test(
+            "Get My Deal Submissions",
+            "GET",
+            "deals/submissions/my",
+            200
+        )
+        
+        if success and 'submissions' in response:
+            self.log_test("Submissions Data Valid", True, f"Found {len(response['submissions'])} submissions")
+            return True
+        elif success:
+            self.log_test("Submissions Data Valid", False, "Missing submissions data")
+        return False
+
+    def test_helpdesk_ticket(self):
+        """Test creating support ticket"""
+        ticket_data = {
+            "subject": "Test Support Ticket",
+            "message": "This is a test support ticket for testing purposes",
+            "category": "technical"
+        }
+        
+        success, response = self.run_test(
+            "Create Support Ticket",
+            "POST",
+            "helpdesk/ticket",
+            200,
+            data=ticket_data
+        )
+        
+        if success and 'ticket_id' in response:
+            self.ticket_id = response['ticket_id']
+            return True
+        return False
+
+    def test_my_tickets(self):
+        """Test get user's support tickets"""
+        success, response = self.run_test(
+            "Get My Support Tickets",
+            "GET",
+            "helpdesk/tickets/my",
+            200
+        )
+        
+        if success and 'tickets' in response:
+            self.log_test("Tickets Data Valid", True, f"Found {len(response['tickets'])} tickets")
+            return True
+        elif success:
+            self.log_test("Tickets Data Valid", False, "Missing tickets data")
+        return False
+
+    def test_admin_registration(self):
+        """Test admin user registration with admin email"""
+        admin_user = {
+            "email": "nspios7799@gmail.com",
+            "password": "AdminPass123!",
+            "name": "Admin User"
+        }
+        
+        success, response = self.run_test(
+            "Admin User Registration",
+            "POST",
+            "auth/register",
+            200,
+            data=admin_user
+        )
+        
+        if success and 'access_token' in response:
+            self.admin_token = response['access_token']
+            # Check if user has admin privileges
+            if response['user'].get('is_admin', False):
+                self.log_test("Admin Privileges Granted", True, "User has admin privileges")
+                return True, admin_user
+            else:
+                self.log_test("Admin Privileges Granted", False, "User does not have admin privileges")
+        return False, admin_user
+
+    def test_admin_stats(self):
+        """Test admin dashboard statistics"""
+        # Save current token and use admin token
+        user_token = self.token
+        self.token = getattr(self, 'admin_token', None)
+        
+        if not self.token:
+            self.log_test("Admin Stats", False, "No admin token available")
+            self.token = user_token
+            return False
+        
+        success, response = self.run_test(
+            "Get Admin Statistics",
+            "GET",
+            "admin/stats",
+            200
+        )
+        
+        # Restore user token
+        self.token = user_token
+        
+        if success and 'total_users' in response:
+            self.log_test("Admin Stats Valid", True, "Got valid admin statistics")
+            return True
+        elif success:
+            self.log_test("Admin Stats Valid", False, "Missing stats data")
+        return False
+
+    def test_admin_users_list(self):
+        """Test admin get all users"""
+        # Save current token and use admin token
+        user_token = self.token
+        self.token = getattr(self, 'admin_token', None)
+        
+        if not self.token:
+            self.log_test("Admin Users List", False, "No admin token available")
+            self.token = user_token
+            return False
+        
+        success, response = self.run_test(
+            "Get All Users (Admin)",
+            "GET",
+            "admin/users",
+            200
+        )
+        
+        # Restore user token
+        self.token = user_token
+        
+        if success and 'users' in response:
+            self.log_test("Admin Users Data Valid", True, f"Found {len(response['users'])} users")
+            return True
+        elif success:
+            self.log_test("Admin Users Data Valid", False, "Missing users data")
+        return False
+
+    def test_admin_submissions_list(self):
+        """Test admin get all submissions"""
+        # Save current token and use admin token
+        user_token = self.token
+        self.token = getattr(self, 'admin_token', None)
+        
+        if not self.token:
+            self.log_test("Admin Submissions List", False, "No admin token available")
+            self.token = user_token
+            return False
+        
+        success, response = self.run_test(
+            "Get All Submissions (Admin)",
+            "GET",
+            "admin/submissions",
+            200
+        )
+        
+        # Restore user token
+        self.token = user_token
+        
+        if success and 'submissions' in response:
+            self.log_test("Admin Submissions Data Valid", True, f"Found {len(response['submissions'])} submissions")
+            return True
+        elif success:
+            self.log_test("Admin Submissions Data Valid", False, "Missing submissions data")
+        return False
+
+    def test_admin_tickets_list(self):
+        """Test admin get all tickets"""
+        # Save current token and use admin token
+        user_token = self.token
+        self.token = getattr(self, 'admin_token', None)
+        
+        if not self.token:
+            self.log_test("Admin Tickets List", False, "No admin token available")
+            self.token = user_token
+            return False
+        
+        success, response = self.run_test(
+            "Get All Tickets (Admin)",
+            "GET",
+            "admin/tickets",
+            200
+        )
+        
+        # Restore user token
+        self.token = user_token
+        
+        if success and 'tickets' in response:
+            self.log_test("Admin Tickets Data Valid", True, f"Found {len(response['tickets'])} tickets")
+            return True
+        elif success:
+            self.log_test("Admin Tickets Data Valid", False, "Missing tickets data")
+        return False
+
     def run_all_tests(self):
         """Run comprehensive API tests"""
         print("🚀 Starting SaaS Deals API Tests...")
