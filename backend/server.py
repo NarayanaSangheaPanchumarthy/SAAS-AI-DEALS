@@ -36,6 +36,12 @@ JWT_EXPIRATION_HOURS = 24
 # Admin email configuration
 ADMIN_EMAIL = "nspios7799@gmail.com"
 
+# Resend email configuration
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY')
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'onboarding@resend.dev')
+if RESEND_API_KEY:
+    resend.api_key = RESEND_API_KEY
+
 # Create the main app
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
