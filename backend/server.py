@@ -50,6 +50,8 @@ class UserResponse(BaseModel):
     email: str
     name: str
     is_pro: bool = False
+    is_admin: bool = False
+    is_banned: bool = False
     interests: List[str] = []
     created_at: str
 
@@ -104,6 +106,45 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+# ==================== New Models for Admin/Chatbot/Helpdesk ====================
+
+class DealSubmission(BaseModel):
+    name: str
+    description: str
+    original_price: float
+    deal_price: float
+    category: str
+    is_lifetime: bool = False
+    website_url: str
+    features: List[str] = []
+    image_url: Optional[str] = None
+
+class DealApproval(BaseModel):
+    deal_id: str
+    approved: bool
+    rejection_reason: Optional[str] = None
+
+class UserAdminUpdate(BaseModel):
+    user_id: str
+    is_pro: Optional[bool] = None
+    is_banned: Optional[bool] = None
+
+class ChatMessage(BaseModel):
+    message: str
+    session_id: Optional[str] = None
+
+class HelpTicket(BaseModel):
+    subject: str
+    message: str
+    category: str = "general"
+
+class TicketResponse(BaseModel):
+    ticket_id: str
+    response: str
+
+# Admin email configuration
+ADMIN_EMAIL = "nspios7799@gmail.com"
 
 # ==================== Auth Helpers ====================
 
