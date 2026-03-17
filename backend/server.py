@@ -149,6 +149,13 @@ class TicketResponseModel(BaseModel):
     ticket_id: str
     response: str
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
 # ==================== Auth Helpers ====================
 
 def hash_password(password: str) -> str:
