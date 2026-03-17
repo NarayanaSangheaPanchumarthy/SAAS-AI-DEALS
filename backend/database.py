@@ -51,13 +51,15 @@ class User(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     email = Column(String(255), unique=True, nullable=False, index=True)
     name = Column(String(255), nullable=False)
-    password_hash = Column(String(255), nullable=False)
+    password_hash = Column(String(255), nullable=True)  # Nullable for OAuth users
     is_pro = Column(Boolean, default=False)
     is_admin = Column(Boolean, default=False)
     is_banned = Column(Boolean, default=False)
     interests = Column(JSON, default=list)
     notifications_enabled = Column(Boolean, default=True)
     pro_since = Column(DateTime(timezone=True), nullable=True)
+    profile_picture = Column(String(500), nullable=True)
+    auth_provider = Column(String(50), default='email')  # 'email', 'google', 'apple'
     created_at = Column(DateTime(timezone=True), default=utc_now)
     
     watchlist_items = relationship('WatchlistItem', back_populates='user', cascade='all, delete-orphan')
