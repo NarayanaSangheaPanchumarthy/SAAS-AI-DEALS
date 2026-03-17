@@ -378,6 +378,66 @@ async def generate_personalized_recommendations(user: dict, deals: List[dict]) -
     sorted_deals = sorted(scored_deals, key=lambda d: d.get('recommendation_score', 0), reverse=True)
     return sorted_deals[:5]
 
+async def generate_chatbot_response(message: str, session_id: str) -> str:
+    """Generate AI chatbot response for application questions"""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        
+        api_key = os.environ.get('EMERGENT_LLM_KEY')
+        if not api_key:
+            return get_default_chatbot_response(message)
+        
+        system_message = """You are a helpful AI assistant for the SaaS Deals Intelligence Platform. 
+        
+About the Platform:
+- WHAT: An AI-powered platform that helps users discover, analyze, and decide on SaaS deals with intelligent insights.
+- WHY: Traditional deal sites just list products. We provide AI analysis including ROI scores, pros/cons, target audience recommendations, and "Is it worth buying?" verdicts.
+- WHO USES IT: Startup founders, marketers, freelancers, agencies, and indie hackers looking for the best SaaS tools at discounted prices.
+- KEY FEATURES: 
+  * AI Deal Analysis with ROI scores (0-100)
+  * Smart deal comparisons
+  * Personalized recommendations
+  * Watchlist with alerts
+  * Advanced filtering
+
+Be helpful, concise, and friendly. If asked about specific deals, explain that users should browse the platform to see current deals with AI insights."""
+        
+        chat = LlmChat(
+            api_key=api_key,
+            session_id=f"chatbot-{session_id}",
+            system_message=system_message
+        ).with_model("openai", "gpt-5.2")
+        
+        user_message = UserMessage(text=message)
+        response = await chat.send_message(user_message)
+        
+        return response.strip()
+            
+    except Exception as e:
+        logger.error(f"Chatbot error: {str(e)}")
+        return get_default_chatbot_response(message)
+
+def get_default_chatbot_response(message: str) -> str:
+    """Fallback responses for chatbot"""
+    message_lower = message.lower()
+    
+    if any(word in message_lower for word in ['what', 'about', 'platform', 'app']):
+        return "SaaS Deals Intelligence Platform is an AI-powered application that helps you discover and analyze SaaS deals. Unlike regular deal sites, we provide AI insights including ROI scores, pros & cons, and personalized recommendations to help you make smarter buying decisions."
+    
+    if any(word in message_lower for word in ['why', 'need', 'benefit', 'useful']):
+        return "Our platform saves you time and money by providing AI-powered analysis for every deal. Instead of spending hours researching, you get instant insights on ROI potential, target audience fit, and whether a deal is worth buying. Perfect for startup founders, marketers, and anyone looking for the best SaaS tools."
+    
+    if any(word in message_lower for word in ['who', 'user', 'for']):
+        return "SaaS Deals Intelligence Platform is designed for startup founders, marketers, freelancers, agencies, and indie hackers. Anyone who wants to find great SaaS deals with intelligent analysis rather than just browsing endless lists will benefit from our AI-powered insights."
+    
+    if any(word in message_lower for word in ['feature', 'do', 'can']):
+        return "Key features include: AI Deal Analysis with ROI scores (0-100), smart deal comparisons, personalized recommendations based on your interests, watchlist with expiry alerts, and advanced filtering by category, price, and deal type. Pro users get unlimited AI insights and early deal alerts!"
+    
+    if any(word in message_lower for word in ['price', 'cost', 'pro', 'subscription']):
+        return "We offer a Free plan with basic features and limited AI insights. Pro subscription is $10/month or $99/year (save 2 months!) and includes unlimited AI insights, deal comparisons, unlimited watchlist, and early deal alerts."
+    
+    return "I'm here to help you learn about SaaS Deals Intelligence Platform! Ask me about what the platform does, why it's useful, who it's for, or any features you'd like to know about."
+
 # ==================== Auth Routes ====================
 
 @api_router.post("/auth/register", response_model=TokenResponse)
@@ -390,12 +450,17 @@ async def register(user_data: UserCreate):
     user_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     
+    # Check if this is the admin email
+    is_admin = user_data.email.lower() == ADMIN_EMAIL.lower()
+    
     user_doc = {
         "id": user_id,
         "email": user_data.email,
         "name": user_data.name,
         "password_hash": hash_password(user_data.password),
-        "is_pro": False,
+        "is_pro": is_admin,  # Admin gets Pro by default
+        "is_admin": is_admin,
+        "is_banned": False,
         "interests": [],
         "notifications_enabled": True,
         "created_at": now
@@ -411,7 +476,9 @@ async def register(user_data: UserCreate):
             id=user_id,
             email=user_data.email,
             name=user_data.name,
-            is_pro=False,
+            is_pro=is_admin,
+            is_admin=is_admin,
+            is_banned=False,
             interests=[],
             created_at=now
         )
