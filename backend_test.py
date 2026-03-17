@@ -629,6 +629,34 @@ class SaaSDealsAPITester:
         # Test seed data
         self.test_seed_data()
         
+        # Test new features
+        print("\n🆕 Testing New Features...")
+        
+        # Test FAQ endpoint
+        self.test_faq_endpoint()
+        
+        # Test AI Chatbot
+        self.test_chatbot_message()
+        
+        # Test Deal Submission
+        self.test_deal_submission()
+        self.test_my_submissions()
+        
+        # Test Helpdesk
+        self.test_helpdesk_ticket()
+        self.test_my_tickets()
+        
+        # Test Admin Features (register admin user first)
+        print("\n👑 Testing Admin Features...")
+        admin_success, admin_data = self.test_admin_registration()
+        if admin_success:
+            self.test_admin_stats()
+            self.test_admin_users_list()
+            self.test_admin_submissions_list()
+            self.test_admin_tickets_list()
+        else:
+            print("⚠️  Admin registration failed, skipping admin tests")
+        
         return self.get_results()
 
     def get_results(self):
