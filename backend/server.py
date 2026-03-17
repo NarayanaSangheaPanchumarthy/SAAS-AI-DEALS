@@ -567,6 +567,86 @@ async def reset_password(request: ResetPasswordRequest, db: AsyncSession = Depen
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=400, detail="Invalid reset token")
 
+@api_router.post("/auth/google/session")
+async def google_auth_session(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    """Exchange Emergent OAuth session_id for a user session"""
+    try:
+        body = await request.json()
+        session_id = body.get("session_id")
+        
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+        
+        # Call Emergent Auth API to get user data
+        async with httpx.AsyncClient() as client:
+            auth_response = await client.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": session_id}
+            )
+            
+            if auth_response.status_code != 200:
+                logger.error(f"Emergent Auth error: {auth_response.text}")
+                raise HTTPException(status_code=401, detail="Invalid session")
+            
+            google_user = auth_response.json()
+        
+        email = google_user.get("email")
+        name = google_user.get("name", email.split("@")[0])
+        picture = google_user.get("picture")
+        
+        # Check if user exists
+        result = await db.execute(select(User).where(User.email == email))
+        user = result.scalar_one_or_none()
+        
+        if user:
+            # Existing user - update profile picture if available
+            if picture and not user.profile_picture:
+                user.profile_picture = picture
+            await db.commit()
+        else:
+            # New user - create account
+            user_id = generate_uuid()
+            is_admin = email.lower() == ADMIN_EMAIL.lower()
+            
+            user = User(
+                id=user_id,
+                email=email,
+                name=name,
+                password_hash="",  # OAuth users don't have password
+                is_pro=is_admin,
+                is_admin=is_admin,
+                is_banned=False,
+                interests=[],
+                notifications_enabled=True,
+                profile_picture=picture,
+                auth_provider="google"
+            )
+            
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+        
+        if user.is_banned:
+            raise HTTPException(status_code=403, detail="Account has been suspended")
+        
+        # Create JWT token
+        token = create_token(user.id, user.email)
+        
+        logger.info(f"Google OAuth login successful for {user.email}")
+        
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": user_to_response(user)
+        }
+        
+    except httpx.RequestError as e:
+        logger.error(f"HTTP error during Google auth: {str(e)}")
+        raise HTTPException(status_code=500, detail="Authentication service unavailable")
+    except Exception as e:
+        logger.error(f"Google auth error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Authentication failed")
+
 # ==================== Deals Routes ====================
 
 @api_router.get("/deals")
