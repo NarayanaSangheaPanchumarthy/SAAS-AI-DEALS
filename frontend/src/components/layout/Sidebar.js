@@ -88,6 +88,9 @@ const Sidebar = () => {
                 {item.pro && !isPro && (
                   <Crown className="w-4 h-4 text-amber-400" />
                 )}
+                {item.admin && (
+                  <Shield className="w-4 h-4 text-violet-400" />
+                )}
                 <ChevronRight className={cn(
                   'w-4 h-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity',
                   isActive && 'opacity-100'
