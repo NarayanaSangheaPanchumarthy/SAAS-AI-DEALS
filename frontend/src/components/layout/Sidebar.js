@@ -13,12 +13,17 @@ import {
   LogOut,
   Crown,
   ChevronRight,
-  GitCompare
+  GitCompare,
+  Plus,
+  MessageCircle,
+  HelpCircle,
+  Shield,
+  Bot
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 const Sidebar = () => {
-  const { user, logout, isPro } = useAuth();
+  const { user, logout, isPro, isAdmin } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -32,8 +37,16 @@ const Sidebar = () => {
     { to: '/dashboard/compare', icon: GitCompare, label: 'Compare Deals' },
     { to: '/dashboard/watchlist', icon: Bookmark, label: 'Watchlist' },
     { to: '/dashboard/categories', icon: Grid3X3, label: 'Categories' },
+    { to: '/dashboard/submit-deal', icon: Plus, label: 'Submit Deal' },
+    { to: '/dashboard/chatbot', icon: Bot, label: 'AI Assistant' },
+    { to: '/dashboard/helpdesk', icon: HelpCircle, label: 'Helpdesk' },
     { to: '/dashboard/settings', icon: Settings, label: 'Settings' }
   ];
+
+  // Add admin link if user is admin
+  if (isAdmin) {
+    navItems.push({ to: '/dashboard/admin', icon: Shield, label: 'Admin Panel', admin: true });
+  }
 
   return (
     <aside className="fixed left-0 top-0 bottom-0 w-64 bg-zinc-950 border-r border-zinc-800 flex flex-col z-40">
