@@ -468,6 +468,104 @@ async def update_preferences(prefs: UserPreferencesUpdate, user: User = Depends(
     await db.commit()
     return {"message": "Preferences updated"}
 
+@api_router.post("/auth/forgot-password")
+async def forgot_password(request: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)):
+    """Send password reset email"""
+    result = await db.execute(select(User).where(User.email == request.email))
+    user = result.scalar_one_or_none()
+    
+    # Always return success to prevent email enumeration
+    if not user:
+        return {"message": "If your email is registered, you will receive a password reset link."}
+    
+    # Create reset token (valid for 1 hour)
+    reset_token = jwt.encode(
+        {
+            "user_id": user.id,
+            "email": user.email,
+            "purpose": "password_reset",
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1)
+        },
+        JWT_SECRET,
+        algorithm=JWT_ALGORITHM
+    )
+    
+    # Get frontend URL for reset link
+    frontend_url = os.environ.get('FRONTEND_URL', 'https://dealwise-platform-1.preview.emergentagent.com')
+    reset_link = f"{frontend_url}/reset-password?token={reset_token}"
+    
+    # Send email via Resend
+    if RESEND_API_KEY:
+        try:
+            html_content = f"""
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #18181b; color: #fff;">
+                <div style="text-align: center; margin-bottom: 30px;">
+                    <h1 style="color: #a78bfa; margin: 0;">SaaS Deals Intelligence</h1>
+                </div>
+                <div style="background-color: #27272a; border-radius: 8px; padding: 30px;">
+                    <h2 style="margin-top: 0; color: #f4f4f5;">Reset Your Password</h2>
+                    <p style="color: #a1a1aa; line-height: 1.6;">
+                        Hi {user.name},<br><br>
+                        We received a request to reset your password. Click the button below to create a new password:
+                    </p>
+                    <div style="text-align: center; margin: 30px 0;">
+                        <a href="{reset_link}" 
+                           style="background-color: #a78bfa; color: #18181b; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+                            Reset Password
+                        </a>
+                    </div>
+                    <p style="color: #71717a; font-size: 14px;">
+                        This link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.
+                    </p>
+                </div>
+                <p style="color: #52525b; font-size: 12px; text-align: center; margin-top: 30px;">
+                    © 2024 SaaS Deals Intelligence Platform
+                </p>
+            </div>
+            """
+            
+            params = {
+                "from": SENDER_EMAIL,
+                "to": [user.email],
+                "subject": "Reset Your Password - SaaS Deals Intelligence",
+                "html": html_content
+            }
+            
+            await asyncio.to_thread(resend.Emails.send, params)
+            logger.info(f"Password reset email sent to {user.email}")
+        except Exception as e:
+            logger.error(f"Failed to send reset email: {str(e)}")
+            # Still return success to prevent enumeration
+    
+    return {"message": "If your email is registered, you will receive a password reset link."}
+
+@api_router.post("/auth/reset-password")
+async def reset_password(request: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+    """Reset password using token"""
+    try:
+        payload = jwt.decode(request.token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        
+        if payload.get("purpose") != "password_reset":
+            raise HTTPException(status_code=400, detail="Invalid reset token")
+        
+        result = await db.execute(select(User).where(User.id == payload["user_id"]))
+        user = result.scalar_one_or_none()
+        
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        # Update password
+        user.password_hash = hash_password(request.new_password)
+        await db.commit()
+        
+        logger.info(f"Password reset successful for {user.email}")
+        return {"message": "Password has been reset successfully"}
+        
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=400, detail="Reset link has expired. Please request a new one.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=400, detail="Invalid reset token")
+
 # ==================== Deals Routes ====================
 
 @api_router.get("/deals")
