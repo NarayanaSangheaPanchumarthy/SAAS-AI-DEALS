@@ -1,15 +1,17 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Request
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional, Dict, Any
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+import jwt
+import bcrypt
+import json
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -19,54 +21,914 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+# JWT Configuration
+JWT_SECRET = os.environ.get('JWT_SECRET', 'default_secret')
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRATION_HOURS = 24
 
-# Create a router with the /api prefix
+# Create the main app
+app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+# ==================== Models ====================
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    is_pro: bool = False
+    interests: List[str] = []
+    created_at: str
+
+class UserPreferencesUpdate(BaseModel):
+    interests: Optional[List[str]] = None
+    notifications_enabled: Optional[bool] = None
+
+class DealCreate(BaseModel):
+    name: str
+    description: str
+    original_price: float
+    deal_price: float
+    category: str
+    is_lifetime: bool = False
+    website_url: str
+    features: List[str] = []
+    image_url: Optional[str] = None
+
+class DealResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    original_price: float
+    deal_price: float
+    category: str
+    is_lifetime: bool
+    website_url: str
+    features: List[str]
+    image_url: Optional[str]
+    roi_score: int
+    ai_summary: Optional[str] = None
+    ai_pros: List[str] = []
+    ai_cons: List[str] = []
+    ai_target_audience: Optional[str] = None
+    ai_worth_buying: Optional[str] = None
+    ai_best_use_cases: List[str] = []
+    popularity: int = 0
+    expires_at: Optional[str] = None
+    created_at: str
+
+class WatchlistItem(BaseModel):
+    deal_id: str
+
+class CompareRequest(BaseModel):
+    deal_ids: List[str]
+
+class CheckoutRequest(BaseModel):
+    plan: str
+    origin_url: str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+# ==================== Auth Helpers ====================
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode(), hashed.encode())
+
+def create_token(user_id: str, email: str) -> str:
+    payload = {
+        "user_id": user_id,
+        "email": email,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+async def get_current_user(authorization: Optional[str] = Header(None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Not authenticated")
     
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    token = authorization.split(" ")[1]
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user = await db.users.find_one({"id": payload["user_id"]}, {"_id": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+async def get_optional_user(authorization: Optional[str] = Header(None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    try:
+        return await get_current_user(authorization)
+    except:
+        return None
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+# ==================== AI Service ====================
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
+async def generate_deal_insights(deal: dict) -> dict:
+    """Generate AI insights for a deal using OpenAI GPT-5.2"""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        
+        api_key = os.environ.get('EMERGENT_LLM_KEY')
+        if not api_key:
+            logger.warning("EMERGENT_LLM_KEY not found, using default insights")
+            return get_default_insights(deal)
+        
+        chat = LlmChat(
+            api_key=api_key,
+            session_id=f"deal-analysis-{deal.get('id', 'unknown')}",
+            system_message="""You are a SaaS deal analyst. Analyze deals and provide insights in JSON format.
+            Be concise, practical, and focus on ROI potential. Always respond with valid JSON only."""
+        ).with_model("openai", "gpt-5.2")
+        
+        prompt = f"""Analyze this SaaS deal and provide insights:
+        
+Name: {deal.get('name')}
+Description: {deal.get('description')}
+Original Price: ${deal.get('original_price')}
+Deal Price: ${deal.get('deal_price')}
+Category: {deal.get('category')}
+Is Lifetime Deal: {deal.get('is_lifetime')}
+Features: {', '.join(deal.get('features', []))}
+
+Respond with ONLY valid JSON (no markdown, no explanation):
+{{
+    "summary": "2-3 sentence summary",
+    "pros": ["pro1", "pro2", "pro3"],
+    "cons": ["con1", "con2"],
+    "target_audience": "who should buy this",
+    "best_use_cases": ["use case 1", "use case 2", "use case 3"],
+    "roi_score": 75,
+    "worth_buying": "Yes/No with brief reason"
+}}"""
+        
+        user_message = UserMessage(text=prompt)
+        response = await chat.send_message(user_message)
+        
+        # Parse JSON response
+        try:
+            # Clean response if needed
+            response_text = response.strip()
+            if response_text.startswith("```"):
+                response_text = response_text.split("```")[1]
+                if response_text.startswith("json"):
+                    response_text = response_text[4:]
+            insights = json.loads(response_text)
+            return insights
+        except json.JSONDecodeError:
+            logger.error(f"Failed to parse AI response: {response}")
+            return get_default_insights(deal)
+            
+    except Exception as e:
+        logger.error(f"AI analysis error: {str(e)}")
+        return get_default_insights(deal)
+
+def get_default_insights(deal: dict) -> dict:
+    """Generate default insights when AI is unavailable"""
+    discount = ((deal.get('original_price', 100) - deal.get('deal_price', 50)) / deal.get('original_price', 100)) * 100
+    roi_score = min(95, int(discount + 20)) if deal.get('is_lifetime') else min(85, int(discount))
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+    return {
+        "summary": f"{deal.get('name')} offers a {discount:.0f}% discount. {'Lifetime deal provides excellent long-term value.' if deal.get('is_lifetime') else 'Consider renewal costs.'}",
+        "pros": [
+            f"{discount:.0f}% savings from original price",
+            "Well-established in the market" if deal.get('popularity', 0) > 50 else "Emerging solution worth considering",
+            "Lifetime access" if deal.get('is_lifetime') else "Regular updates included"
+        ],
+        "cons": [
+            "Market competition exists",
+            "Learning curve may apply"
+        ],
+        "target_audience": f"Best for professionals in {deal.get('category', 'various')} looking for cost-effective solutions",
+        "best_use_cases": [
+            f"{deal.get('category')} workflow automation",
+            "Small to medium team collaboration",
+            "Cost-conscious startups"
+        ],
+        "roi_score": roi_score,
+        "worth_buying": f"{'Yes' if roi_score > 60 else 'Maybe'} - {'Excellent value for lifetime access' if deal.get('is_lifetime') else 'Good value if you need these features'}"
+    }
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+async def generate_comparison(deals: List[dict]) -> dict:
+    """Generate AI comparison for multiple deals"""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        
+        api_key = os.environ.get('EMERGENT_LLM_KEY')
+        if not api_key:
+            return get_default_comparison(deals)
+        
+        chat = LlmChat(
+            api_key=api_key,
+            session_id=f"comparison-{uuid.uuid4()}",
+            system_message="You are a SaaS comparison expert. Compare tools objectively and respond in JSON only."
+        ).with_model("openai", "gpt-5.2")
+        
+        deals_info = "\n".join([
+            f"- {d.get('name')}: ${d.get('deal_price')} ({'Lifetime' if d.get('is_lifetime') else 'Subscription'}), Category: {d.get('category')}, Features: {', '.join(d.get('features', [])[:3])}"
+            for d in deals
+        ])
+        
+        prompt = f"""Compare these SaaS deals:
+{deals_info}
 
-# Include the router in the main app
+Respond with ONLY valid JSON:
+{{
+    "winner": "name of best overall deal",
+    "winner_reason": "brief reason",
+    "comparison_table": [
+        {{"feature": "Price", "values": {{"Deal1": "$X", "Deal2": "$Y"}}}},
+        {{"feature": "Best For", "values": {{"Deal1": "...", "Deal2": "..."}}}}
+    ],
+    "recommendations": ["recommendation 1", "recommendation 2"]
+}}"""
+        
+        user_message = UserMessage(text=prompt)
+        response = await chat.send_message(user_message)
+        
+        try:
+            response_text = response.strip()
+            if response_text.startswith("```"):
+                response_text = response_text.split("```")[1]
+                if response_text.startswith("json"):
+                    response_text = response_text[4:]
+            return json.loads(response_text)
+        except:
+            return get_default_comparison(deals)
+            
+    except Exception as e:
+        logger.error(f"Comparison error: {str(e)}")
+        return get_default_comparison(deals)
+
+def get_default_comparison(deals: List[dict]) -> dict:
+    """Generate default comparison"""
+    if not deals:
+        return {"error": "No deals to compare"}
+    
+    # Find winner based on ROI
+    winner = max(deals, key=lambda d: d.get('roi_score', 0))
+    
+    comparison_table = [
+        {"feature": "Price", "values": {d.get('name'): f"${d.get('deal_price')}" for d in deals}},
+        {"feature": "Original Price", "values": {d.get('name'): f"${d.get('original_price')}" for d in deals}},
+        {"feature": "Deal Type", "values": {d.get('name'): "Lifetime" if d.get('is_lifetime') else "Subscription" for d in deals}},
+        {"feature": "ROI Score", "values": {d.get('name'): f"{d.get('roi_score')}/100" for d in deals}},
+        {"feature": "Category", "values": {d.get('name'): d.get('category') for d in deals}}
+    ]
+    
+    return {
+        "winner": winner.get('name'),
+        "winner_reason": f"Best ROI score of {winner.get('roi_score')}/100 with {'lifetime access' if winner.get('is_lifetime') else 'competitive pricing'}",
+        "comparison_table": comparison_table,
+        "recommendations": [
+            f"Consider {winner.get('name')} for best overall value",
+            "Evaluate based on your specific use case and team size"
+        ]
+    }
+
+async def generate_personalized_recommendations(user: dict, deals: List[dict]) -> List[dict]:
+    """Generate personalized deal recommendations"""
+    user_interests = user.get('interests', [])
+    
+    if not user_interests:
+        # Return top deals by ROI score
+        sorted_deals = sorted(deals, key=lambda d: d.get('roi_score', 0), reverse=True)
+        return sorted_deals[:5]
+    
+    # Filter and score deals based on interests
+    scored_deals = []
+    for deal in deals:
+        score = deal.get('roi_score', 0)
+        if deal.get('category', '').lower() in [i.lower() for i in user_interests]:
+            score += 20
+        if deal.get('is_lifetime'):
+            score += 10
+        scored_deals.append({**deal, 'recommendation_score': score})
+    
+    sorted_deals = sorted(scored_deals, key=lambda d: d.get('recommendation_score', 0), reverse=True)
+    return sorted_deals[:5]
+
+# ==================== Auth Routes ====================
+
+@api_router.post("/auth/register", response_model=TokenResponse)
+async def register(user_data: UserCreate):
+    # Check if user exists
+    existing = await db.users.find_one({"email": user_data.email})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
+    user_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    
+    user_doc = {
+        "id": user_id,
+        "email": user_data.email,
+        "name": user_data.name,
+        "password_hash": hash_password(user_data.password),
+        "is_pro": False,
+        "interests": [],
+        "notifications_enabled": True,
+        "created_at": now
+    }
+    
+    await db.users.insert_one(user_doc)
+    
+    token = create_token(user_id, user_data.email)
+    
+    return TokenResponse(
+        access_token=token,
+        user=UserResponse(
+            id=user_id,
+            email=user_data.email,
+            name=user_data.name,
+            is_pro=False,
+            interests=[],
+            created_at=now
+        )
+    )
+
+@api_router.post("/auth/login", response_model=TokenResponse)
+async def login(credentials: UserLogin):
+    user = await db.users.find_one({"email": credentials.email}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    if not verify_password(credentials.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    token = create_token(user["id"], user["email"])
+    
+    return TokenResponse(
+        access_token=token,
+        user=UserResponse(
+            id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            is_pro=user.get("is_pro", False),
+            interests=user.get("interests", []),
+            created_at=user.get("created_at", "")
+        )
+    )
+
+@api_router.get("/auth/me", response_model=UserResponse)
+async def get_me(user: dict = Depends(get_current_user)):
+    return UserResponse(
+        id=user["id"],
+        email=user["email"],
+        name=user["name"],
+        is_pro=user.get("is_pro", False),
+        interests=user.get("interests", []),
+        created_at=user.get("created_at", "")
+    )
+
+@api_router.put("/auth/preferences")
+async def update_preferences(prefs: UserPreferencesUpdate, user: dict = Depends(get_current_user)):
+    update_data = {}
+    if prefs.interests is not None:
+        update_data["interests"] = prefs.interests
+    if prefs.notifications_enabled is not None:
+        update_data["notifications_enabled"] = prefs.notifications_enabled
+    
+    if update_data:
+        await db.users.update_one({"id": user["id"]}, {"$set": update_data})
+    
+    return {"message": "Preferences updated"}
+
+# ==================== Deals Routes ====================
+
+@api_router.get("/deals", response_model=List[DealResponse])
+async def get_deals(
+    category: Optional[str] = None,
+    is_lifetime: Optional[bool] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
+    min_roi: Optional[int] = None,
+    sort_by: Optional[str] = "popularity"
+):
+    query = {}
+    if category:
+        query["category"] = {"$regex": category, "$options": "i"}
+    if is_lifetime is not None:
+        query["is_lifetime"] = is_lifetime
+    if min_price is not None:
+        query["deal_price"] = {"$gte": min_price}
+    if max_price is not None:
+        query["deal_price"] = {**query.get("deal_price", {}), "$lte": max_price}
+    if min_roi is not None:
+        query["roi_score"] = {"$gte": min_roi}
+    
+    sort_field = "popularity"
+    if sort_by == "price_low":
+        sort_field = "deal_price"
+    elif sort_by == "price_high":
+        sort_field = ("deal_price", -1)
+    elif sort_by == "roi":
+        sort_field = ("roi_score", -1)
+    elif sort_by == "newest":
+        sort_field = ("created_at", -1)
+    
+    if isinstance(sort_field, tuple):
+        deals = await db.deals.find(query, {"_id": 0}).sort(sort_field[0], sort_field[1]).to_list(100)
+    else:
+        deals = await db.deals.find(query, {"_id": 0}).sort(sort_field, -1).to_list(100)
+    
+    return deals
+
+@api_router.get("/deals/recommended")
+async def get_recommended_deals(user: dict = Depends(get_optional_user)):
+    deals = await db.deals.find({}, {"_id": 0}).to_list(100)
+    
+    if user:
+        recommended = await generate_personalized_recommendations(user, deals)
+        return {"deals": recommended, "personalized": True}
+    
+    # Return top deals for non-authenticated users
+    sorted_deals = sorted(deals, key=lambda d: d.get('roi_score', 0), reverse=True)[:5]
+    return {"deals": sorted_deals, "personalized": False}
+
+@api_router.get("/deals/{deal_id}", response_model=DealResponse)
+async def get_deal(deal_id: str):
+    deal = await db.deals.find_one({"id": deal_id}, {"_id": 0})
+    if not deal:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    
+    # Increment popularity
+    await db.deals.update_one({"id": deal_id}, {"$inc": {"popularity": 1}})
+    
+    return deal
+
+@api_router.post("/deals", response_model=DealResponse)
+async def create_deal(deal_data: DealCreate):
+    deal_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    
+    deal_dict = {
+        "id": deal_id,
+        **deal_data.model_dump(),
+        "popularity": 0,
+        "created_at": now,
+        "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    }
+    
+    # Generate AI insights
+    insights = await generate_deal_insights(deal_dict)
+    
+    deal_dict.update({
+        "roi_score": insights.get("roi_score", 70),
+        "ai_summary": insights.get("summary"),
+        "ai_pros": insights.get("pros", []),
+        "ai_cons": insights.get("cons", []),
+        "ai_target_audience": insights.get("target_audience"),
+        "ai_worth_buying": insights.get("worth_buying"),
+        "ai_best_use_cases": insights.get("best_use_cases", [])
+    })
+    
+    await db.deals.insert_one(deal_dict)
+    
+    # Return without _id
+    deal_dict.pop("_id", None)
+    return deal_dict
+
+@api_router.post("/deals/compare")
+async def compare_deals(request: CompareRequest):
+    if len(request.deal_ids) < 2:
+        raise HTTPException(status_code=400, detail="Need at least 2 deals to compare")
+    
+    deals = await db.deals.find({"id": {"$in": request.deal_ids}}, {"_id": 0}).to_list(10)
+    
+    if len(deals) < 2:
+        raise HTTPException(status_code=404, detail="Not enough deals found")
+    
+    comparison = await generate_comparison(deals)
+    
+    return {
+        "deals": deals,
+        "comparison": comparison
+    }
+
+@api_router.post("/deals/{deal_id}/analyze")
+async def analyze_deal(deal_id: str):
+    """Re-analyze a deal with AI"""
+    deal = await db.deals.find_one({"id": deal_id}, {"_id": 0})
+    if not deal:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    
+    insights = await generate_deal_insights(deal)
+    
+    update_data = {
+        "roi_score": insights.get("roi_score", deal.get("roi_score", 70)),
+        "ai_summary": insights.get("summary"),
+        "ai_pros": insights.get("pros", []),
+        "ai_cons": insights.get("cons", []),
+        "ai_target_audience": insights.get("target_audience"),
+        "ai_worth_buying": insights.get("worth_buying"),
+        "ai_best_use_cases": insights.get("best_use_cases", [])
+    }
+    
+    await db.deals.update_one({"id": deal_id}, {"$set": update_data})
+    
+    return {"message": "Deal analyzed", "insights": insights}
+
+# ==================== Watchlist Routes ====================
+
+@api_router.get("/watchlist")
+async def get_watchlist(user: dict = Depends(get_current_user)):
+    watchlist = await db.watchlists.find({"user_id": user["id"]}, {"_id": 0}).to_list(100)
+    
+    deal_ids = [item["deal_id"] for item in watchlist]
+    deals = await db.deals.find({"id": {"$in": deal_ids}}, {"_id": 0}).to_list(100)
+    
+    # Add watchlist metadata
+    watchlist_map = {item["deal_id"]: item for item in watchlist}
+    for deal in deals:
+        wl_item = watchlist_map.get(deal["id"], {})
+        deal["watchlist_added_at"] = wl_item.get("added_at")
+    
+    return {"deals": deals}
+
+@api_router.post("/watchlist")
+async def add_to_watchlist(item: WatchlistItem, user: dict = Depends(get_current_user)):
+    # Check if deal exists
+    deal = await db.deals.find_one({"id": item.deal_id})
+    if not deal:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    
+    # Check if already in watchlist
+    existing = await db.watchlists.find_one({
+        "user_id": user["id"],
+        "deal_id": item.deal_id
+    })
+    if existing:
+        raise HTTPException(status_code=400, detail="Already in watchlist")
+    
+    watchlist_doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "deal_id": item.deal_id,
+        "added_at": datetime.now(timezone.utc).isoformat()
+    }
+    
+    await db.watchlists.insert_one(watchlist_doc)
+    
+    return {"message": "Added to watchlist"}
+
+@api_router.delete("/watchlist/{deal_id}")
+async def remove_from_watchlist(deal_id: str, user: dict = Depends(get_current_user)):
+    result = await db.watchlists.delete_one({
+        "user_id": user["id"],
+        "deal_id": deal_id
+    })
+    
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Item not in watchlist")
+    
+    return {"message": "Removed from watchlist"}
+
+# ==================== Categories Routes ====================
+
+@api_router.get("/categories")
+async def get_categories():
+    categories = [
+        {"id": "ai", "name": "AI & Automation", "icon": "brain", "count": 0},
+        {"id": "marketing", "name": "Marketing", "icon": "megaphone", "count": 0},
+        {"id": "seo", "name": "SEO Tools", "icon": "search", "count": 0},
+        {"id": "design", "name": "Design", "icon": "palette", "count": 0},
+        {"id": "productivity", "name": "Productivity", "icon": "zap", "count": 0},
+        {"id": "development", "name": "Development", "icon": "code", "count": 0},
+        {"id": "analytics", "name": "Analytics", "icon": "bar-chart", "count": 0},
+        {"id": "communication", "name": "Communication", "icon": "message-circle", "count": 0},
+        {"id": "finance", "name": "Finance", "icon": "dollar-sign", "count": 0},
+        {"id": "security", "name": "Security", "icon": "shield", "count": 0}
+    ]
+    
+    # Get counts from database
+    pipeline = [
+        {"$group": {"_id": {"$toLower": "$category"}, "count": {"$sum": 1}}}
+    ]
+    counts = await db.deals.aggregate(pipeline).to_list(100)
+    count_map = {c["_id"]: c["count"] for c in counts}
+    
+    for cat in categories:
+        cat["count"] = count_map.get(cat["id"], count_map.get(cat["name"].lower(), 0))
+    
+    return categories
+
+# ==================== Payment Routes ====================
+
+SUBSCRIPTION_PLANS = {
+    "pro_monthly": {"amount": 10.00, "name": "Pro Monthly", "period": "monthly"},
+    "pro_yearly": {"amount": 99.00, "name": "Pro Yearly", "period": "yearly"}
+}
+
+@api_router.post("/payments/checkout")
+async def create_checkout(request: CheckoutRequest, user: dict = Depends(get_current_user)):
+    from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionRequest
+    
+    if request.plan not in SUBSCRIPTION_PLANS:
+        raise HTTPException(status_code=400, detail="Invalid plan")
+    
+    plan = SUBSCRIPTION_PLANS[request.plan]
+    api_key = os.environ.get('STRIPE_API_KEY')
+    
+    if not api_key:
+        raise HTTPException(status_code=500, detail="Payment not configured")
+    
+    host_url = request.origin_url.rstrip('/')
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=webhook_url)
+    
+    success_url = f"{host_url}/payment-success?session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{host_url}/pricing"
+    
+    checkout_request = CheckoutSessionRequest(
+        amount=plan["amount"],
+        currency="usd",
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata={
+            "user_id": user["id"],
+            "plan": request.plan,
+            "user_email": user["email"]
+        }
+    )
+    
+    session = await stripe_checkout.create_checkout_session(checkout_request)
+    
+    # Create payment transaction record
+    transaction_doc = {
+        "id": str(uuid.uuid4()),
+        "session_id": session.session_id,
+        "user_id": user["id"],
+        "user_email": user["email"],
+        "plan": request.plan,
+        "amount": plan["amount"],
+        "currency": "usd",
+        "payment_status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.payment_transactions.insert_one(transaction_doc)
+    
+    return {"url": session.url, "session_id": session.session_id}
+
+@api_router.get("/payments/status/{session_id}")
+async def get_payment_status(session_id: str, user: dict = Depends(get_current_user)):
+    from emergentintegrations.payments.stripe.checkout import StripeCheckout
+    
+    api_key = os.environ.get('STRIPE_API_KEY')
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url="")
+    
+    status = await stripe_checkout.get_checkout_status(session_id)
+    
+    # Update transaction and user if paid
+    if status.payment_status == "paid":
+        # Check if already processed
+        transaction = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
+        if transaction and transaction.get("payment_status") != "paid":
+            await db.payment_transactions.update_one(
+                {"session_id": session_id},
+                {"$set": {"payment_status": "paid", "paid_at": datetime.now(timezone.utc).isoformat()}}
+            )
+            await db.users.update_one(
+                {"id": user["id"]},
+                {"$set": {"is_pro": True, "pro_since": datetime.now(timezone.utc).isoformat()}}
+            )
+    
+    return {
+        "status": status.status,
+        "payment_status": status.payment_status,
+        "amount_total": status.amount_total,
+        "currency": status.currency
+    }
+
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    from emergentintegrations.payments.stripe.checkout import StripeCheckout
+    
+    body = await request.body()
+    signature = request.headers.get("Stripe-Signature")
+    
+    api_key = os.environ.get('STRIPE_API_KEY')
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url="")
+    
+    try:
+        webhook_response = await stripe_checkout.handle_webhook(body, signature)
+        
+        if webhook_response.payment_status == "paid":
+            user_id = webhook_response.metadata.get("user_id")
+            if user_id:
+                await db.users.update_one(
+                    {"id": user_id},
+                    {"$set": {"is_pro": True, "pro_since": datetime.now(timezone.utc).isoformat()}}
+                )
+                await db.payment_transactions.update_one(
+                    {"session_id": webhook_response.session_id},
+                    {"$set": {"payment_status": "paid"}}
+                )
+        
+        return {"status": "success"}
+    except Exception as e:
+        logger.error(f"Webhook error: {str(e)}")
+        return {"status": "error", "message": str(e)}
+
+# ==================== Seed Data ====================
+
+@api_router.post("/seed")
+async def seed_data():
+    """Seed the database with sample deals"""
+    
+    sample_deals = [
+        {
+            "name": "Notion AI",
+            "description": "AI-powered workspace for notes, docs, and project management. Includes AI writing assistant, summarization, and automation features.",
+            "original_price": 120.0,
+            "deal_price": 49.0,
+            "category": "Productivity",
+            "is_lifetime": True,
+            "website_url": "https://notion.so",
+            "features": ["AI Writing Assistant", "Unlimited Blocks", "Team Collaboration", "API Access", "Templates Library"],
+            "image_url": "https://images.unsplash.com/photo-1611224923853-80b023f02d71?w=400"
+        },
+        {
+            "name": "Jasper AI",
+            "description": "Enterprise-grade AI content platform for marketing teams. Generate blog posts, ads, emails, and more with AI.",
+            "original_price": 588.0,
+            "deal_price": 199.0,
+            "category": "AI",
+            "is_lifetime": True,
+            "website_url": "https://jasper.ai",
+            "features": ["AI Content Generation", "Brand Voice", "SEO Optimization", "Team Workflows", "50+ Templates"],
+            "image_url": "https://images.unsplash.com/photo-1677442136019-21780ecad995?w=400"
+        },
+        {
+            "name": "Ahrefs Lite",
+            "description": "Professional SEO toolset for keyword research, competitor analysis, and backlink monitoring.",
+            "original_price": 999.0,
+            "deal_price": 297.0,
+            "category": "SEO",
+            "is_lifetime": False,
+            "website_url": "https://ahrefs.com",
+            "features": ["Keyword Explorer", "Site Audit", "Rank Tracker", "Content Explorer", "Backlink Analysis"],
+            "image_url": "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=400"
+        },
+        {
+            "name": "Canva Pro",
+            "description": "Design platform with AI-powered tools for creating stunning graphics, presentations, and social media content.",
+            "original_price": 155.0,
+            "deal_price": 79.0,
+            "category": "Design",
+            "is_lifetime": True,
+            "website_url": "https://canva.com",
+            "features": ["AI Image Generator", "Brand Kit", "Background Remover", "100M+ Assets", "Team Collaboration"],
+            "image_url": "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=400"
+        },
+        {
+            "name": "Surfer SEO",
+            "description": "AI-powered content optimization tool that helps you rank higher on Google with data-driven recommendations.",
+            "original_price": 1188.0,
+            "deal_price": 399.0,
+            "category": "SEO",
+            "is_lifetime": True,
+            "website_url": "https://surferseo.com",
+            "features": ["Content Editor", "SERP Analyzer", "Keyword Research", "AI Writer", "Content Audit"],
+            "image_url": "https://images.unsplash.com/photo-1432888498266-38ffec3eaf0a?w=400"
+        },
+        {
+            "name": "Mailchimp Pro",
+            "description": "All-in-one marketing platform with email automation, landing pages, and AI-powered audience insights.",
+            "original_price": 350.0,
+            "deal_price": 149.0,
+            "category": "Marketing",
+            "is_lifetime": False,
+            "website_url": "https://mailchimp.com",
+            "features": ["Email Automation", "Landing Pages", "Audience Segmentation", "A/B Testing", "Analytics"],
+            "image_url": "https://images.unsplash.com/photo-1563986768494-4dee2763ff3f?w=400"
+        },
+        {
+            "name": "Zapier Teams",
+            "description": "Automation platform connecting 5000+ apps. Automate workflows without code using AI-powered suggestions.",
+            "original_price": 948.0,
+            "deal_price": 299.0,
+            "category": "AI",
+            "is_lifetime": True,
+            "website_url": "https://zapier.com",
+            "features": ["5000+ App Integrations", "Multi-step Zaps", "AI Workflow Builder", "Team Sharing", "Premium Support"],
+            "image_url": "https://images.unsplash.com/photo-1518770660439-4636190af475?w=400"
+        },
+        {
+            "name": "Figma Pro",
+            "description": "Collaborative design tool for UI/UX with AI-powered features for prototyping and handoff.",
+            "original_price": 180.0,
+            "deal_price": 89.0,
+            "category": "Design",
+            "is_lifetime": True,
+            "website_url": "https://figma.com",
+            "features": ["Real-time Collaboration", "Prototyping", "Design Systems", "Dev Mode", "Plugins"],
+            "image_url": "https://images.unsplash.com/photo-1581291518633-83b4ebd1d83e?w=400"
+        },
+        {
+            "name": "Buffer Analyze",
+            "description": "Social media analytics and scheduling platform with AI-powered posting recommendations.",
+            "original_price": 240.0,
+            "deal_price": 99.0,
+            "category": "Marketing",
+            "is_lifetime": True,
+            "website_url": "https://buffer.com",
+            "features": ["Social Scheduling", "Analytics Dashboard", "AI Best Time to Post", "Team Collaboration", "Multi-platform"],
+            "image_url": "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400"
+        },
+        {
+            "name": "Grammarly Business",
+            "description": "AI writing assistant for teams with style guides, snippets, and brand tone consistency.",
+            "original_price": 300.0,
+            "deal_price": 129.0,
+            "category": "AI",
+            "is_lifetime": True,
+            "website_url": "https://grammarly.com",
+            "features": ["AI Writing Suggestions", "Brand Tones", "Style Guides", "Plagiarism Checker", "Analytics"],
+            "image_url": "https://images.unsplash.com/photo-1455390582262-044cdead277a?w=400"
+        },
+        {
+            "name": "Hotjar Plus",
+            "description": "Product analytics with heatmaps, session recordings, and AI-powered user behavior insights.",
+            "original_price": 468.0,
+            "deal_price": 179.0,
+            "category": "Analytics",
+            "is_lifetime": True,
+            "website_url": "https://hotjar.com",
+            "features": ["Heatmaps", "Session Recordings", "Surveys", "Funnels", "AI Insights"],
+            "image_url": "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=400"
+        },
+        {
+            "name": "Slack Pro",
+            "description": "Team communication platform with AI-powered search, summaries, and workflow automation.",
+            "original_price": 150.0,
+            "deal_price": 69.0,
+            "category": "Communication",
+            "is_lifetime": False,
+            "website_url": "https://slack.com",
+            "features": ["Channels", "AI Search", "Workflows", "App Integrations", "Huddles"],
+            "image_url": "https://images.unsplash.com/photo-1563986768609-322da13575f3?w=400"
+        }
+    ]
+    
+    # Clear existing deals
+    await db.deals.delete_many({})
+    
+    # Insert new deals with AI analysis
+    for deal_data in sample_deals:
+        deal_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        
+        deal_dict = {
+            "id": deal_id,
+            **deal_data,
+            "popularity": 50 + hash(deal_data["name"]) % 100,
+            "created_at": now,
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=30 + hash(deal_data["name"]) % 60)).isoformat()
+        }
+        
+        # Generate insights
+        insights = get_default_insights(deal_dict)
+        deal_dict.update({
+            "roi_score": insights["roi_score"],
+            "ai_summary": insights["summary"],
+            "ai_pros": insights["pros"],
+            "ai_cons": insights["cons"],
+            "ai_target_audience": insights["target_audience"],
+            "ai_worth_buying": insights["worth_buying"],
+            "ai_best_use_cases": insights["best_use_cases"]
+        })
+        
+        await db.deals.insert_one(deal_dict)
+    
+    return {"message": f"Seeded {len(sample_deals)} deals"}
+
+# ==================== App Setup ====================
+
 app.include_router(api_router)
 
 app.add_middleware(
@@ -76,13 +938,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
