@@ -20,6 +20,8 @@ import Chatbot from "./pages/Chatbot";
 import SubmitDeal from "./pages/SubmitDeal";
 import Helpdesk from "./pages/Helpdesk";
 import AdminPanel from "./pages/AdminPanel";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 
 // Layout
 import DashboardLayout from "./components/layout/DashboardLayout";
@@ -33,6 +35,8 @@ function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Auth mode="login" />} />
           <Route path="/register" element={<Auth mode="register" />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/payment-success" element={<PaymentSuccess />} />
           <Route path="/faq" element={<FAQ />} />
 
