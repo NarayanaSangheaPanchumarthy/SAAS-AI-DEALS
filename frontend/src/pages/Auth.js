@@ -125,7 +125,18 @@ const Auth = ({ mode = 'login' }) => {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Password</Label>
+                    {isLogin && (
+                      <Link 
+                        to="/forgot-password" 
+                        className="text-xs text-violet-400 hover:text-violet-300"
+                        data-testid="forgot-password-link"
+                      >
+                        Forgot password?
+                      </Link>
+                    )}
+                  </div>
                   <Input
                     id="password"
                     name="password"
