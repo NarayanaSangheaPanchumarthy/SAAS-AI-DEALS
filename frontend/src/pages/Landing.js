@@ -357,6 +357,58 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* FAQ Section */}
+      <section className="py-20 px-4">
+        <div className="max-w-4xl mx-auto">
+          <div className="text-center mb-12">
+            <h2 className="text-3xl md:text-4xl font-semibold tracking-tight mb-4">
+              Frequently Asked Questions
+            </h2>
+            <p className="text-muted-foreground">
+              Everything you need to know about SaaS Deals AI
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            {[
+              {
+                q: "What is SaaS Deals Intelligence Platform?",
+                a: "It's an AI-powered application that helps you discover, analyze, and decide on SaaS deals. Unlike traditional deal sites, we provide intelligent insights including ROI scores, pros & cons analysis, and 'Is it worth buying?' recommendations."
+              },
+              {
+                q: "Why do I need this platform?",
+                a: "Traditional deal sites leave you to research and evaluate deals yourself. Our AI analyzes every deal and provides actionable insights instantly, saving you hours of research time."
+              },
+              {
+                q: "Who uses this platform?",
+                a: "Startup founders, marketers, freelancers, agencies, and indie hackers - anyone looking to find the best SaaS tools at discounted prices with intelligent analysis."
+              },
+              {
+                q: "How does the AI analysis work?",
+                a: "Our AI (powered by GPT-5.2) analyzes each deal based on its features, pricing, and market positioning. It generates an ROI score (0-100), identifies pros and cons, and provides a 'Worth Buying?' recommendation."
+              }
+            ].map((faq, index) => (
+              <div key={index} className="deal-card p-6">
+                <h3 className="font-semibold text-lg mb-2">{faq.q}</h3>
+                <p className="text-muted-foreground">{faq.a}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="text-center mt-8">
+            <Button 
+              variant="outline" 
+              className="border-zinc-700"
+              onClick={() => navigate('/faq')}
+              data-testid="view-all-faq-btn"
+            >
+              View All FAQs
+              <ArrowRight className="w-4 h-4 ml-2" />
+            </Button>
+          </div>
+        </div>
+      </section>
+
       {/* CTA Section */}
       <section className="py-20 px-4">
         <div className="max-w-3xl mx-auto text-center">
