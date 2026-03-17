@@ -15,10 +15,11 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 ### Tech Stack
 - **Frontend**: React 19 + Tailwind CSS + shadcn/ui
 - **Backend**: FastAPI (Python)
-- **Database**: MongoDB
+- **Database**: PostgreSQL (Supabase)
 - **AI**: OpenAI GPT-5.2 via Emergent LLM Key
 - **Payments**: Stripe via Emergent Integration
-- **Auth**: JWT-based custom authentication
+- **Auth**: JWT-based + Google OAuth (Emergent Auth)
+- **Email**: Resend (for password reset emails)
 
 ### Key Components
 - DashboardLayout with Sidebar navigation
@@ -27,6 +28,7 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 - Stripe checkout integration
 - Admin panel for management
 - AI Chatbot for user assistance
+- Google OAuth integration
 
 ## Implemented Features ✅
 
@@ -42,7 +44,14 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 - [x] User settings with interest preferences
 - [x] Stripe payment integration for Pro subscription
 
-### New Features (Jan 2026 - Phase 2)
+### Auth Features (Dec 2025 - Phase 3)
+- [x] Email/Password login
+- [x] User registration
+- [x] Forgot Password with Resend email
+- [x] Reset Password flow
+- [x] Google Social Login (Emergent OAuth)
+
+### Phase 2 Features (Jan 2026)
 - [x] FAQ Section on landing page (what, why, who)
 - [x] Dedicated /faq page with search and category filters
 - [x] AI Chatbot (GPT-5.2 powered) for app questions
@@ -58,7 +67,8 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 
 ### User Flows
 - [x] Landing page with value proposition + FAQ
-- [x] User registration/login
+- [x] User registration/login (email or Google)
+- [x] Forgot password flow
 - [x] Dashboard deal discovery
 - [x] Deal detail viewing with AI insights
 - [x] Adding deals to watchlist
@@ -74,11 +84,15 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 - **Pro Yearly ($99/yr)**: Everything in monthly + 2 months free
 
 ## API Endpoints
+
 ### Auth
-- `POST /api/auth/register` - User registration (admin auto-assigned for nspios7799@gmail.com)
+- `POST /api/auth/register` - User registration
 - `POST /api/auth/login` - User login
 - `GET /api/auth/me` - Get current user
 - `PUT /api/auth/preferences` - Update user preferences
+- `POST /api/auth/forgot-password` - Request password reset email
+- `POST /api/auth/reset-password` - Reset password with token
+- `POST /api/auth/google/session` - Exchange Google OAuth session for JWT
 
 ### Deals
 - `GET /api/deals` - List deals with filters
@@ -115,17 +129,38 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 
 ## Admin Access
 - Email: nspios7799@gmail.com
+- Password: Thodaystreet7@
 - Auto-assigned admin role on registration
 - Full access to Admin Panel
 
-## Backlog (P1 Features)
-- [ ] Email notifications (SendGrid/Resend integration)
+## Current Status
+
+### Working ✅
+- All authentication flows (email, Google OAuth)
+- Password reset with Resend email
+- Dashboard with AI deal analysis
+- Admin panel
+- Deal submission and approval
+- Watchlist
+- AI Chatbot
+
+### Known Limitations
+- Resend emails only work to verified addresses in test mode
+- Apple Social Login not yet implemented
+
+## Backlog
+
+### P0 - In Progress
+- [ ] Apple Social Login
+
+### P1 Features
+- [ ] Email notifications for deal alerts
 - [ ] Chrome extension for deal alerts
 - [ ] Community ratings and reviews
 - [ ] Trending score algorithm
 - [ ] Affiliate link tracking
 
-## P2 Features
+### P2 Features
 - [ ] Deal expiration alerts
 - [ ] Price drop notifications
 - [ ] Deal history tracking
