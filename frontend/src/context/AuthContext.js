@@ -79,7 +79,7 @@ export const AuthProvider = ({ children }) => {
     await fetchUser();
   };
 
-  return (
+    return (
     <AuthContext.Provider value={{
       user,
       token,
@@ -90,7 +90,8 @@ export const AuthProvider = ({ children }) => {
       updatePreferences,
       refreshUser,
       isAuthenticated: !!user,
-      isPro: user?.is_pro || false
+      isPro: user?.is_pro || false,
+      isAdmin: user?.is_admin || false
     }}>
       {children}
     </AuthContext.Provider>
