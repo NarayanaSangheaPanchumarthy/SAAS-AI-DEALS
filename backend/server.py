@@ -640,6 +640,9 @@ async def google_auth_session(request: Request, response: Response, db: AsyncSes
             "user": user_to_response(user)
         }
         
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
     except httpx.RequestError as e:
         logger.error(f"HTTP error during Google auth: {str(e)}")
         raise HTTPException(status_code=500, detail="Authentication service unavailable")
