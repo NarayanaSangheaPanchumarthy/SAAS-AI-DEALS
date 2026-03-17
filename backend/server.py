@@ -186,6 +186,12 @@ async def get_optional_user(authorization: Optional[str] = Header(None)):
     except:
         return None
 
+async def get_admin_user(authorization: Optional[str] = Header(None)):
+    user = await get_current_user(authorization)
+    if not user.get("is_admin", False):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
 # ==================== AI Service ====================
 
 async def generate_deal_insights(deal: dict) -> dict:
