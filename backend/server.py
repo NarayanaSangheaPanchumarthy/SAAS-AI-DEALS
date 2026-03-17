@@ -1049,6 +1049,399 @@ async def seed_data():
     
     return {"message": f"Seeded {len(sample_deals)} deals"}
 
+# ==================== Deal Submission Routes ====================
+
+@api_router.post("/deals/submit")
+async def submit_deal(deal_data: DealSubmission, user: dict = Depends(get_current_user)):
+    """Submit a new deal for admin approval"""
+    deal_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    
+    submission_doc = {
+        "id": deal_id,
+        "submitted_by": user["id"],
+        "submitted_by_email": user["email"],
+        "submitted_by_name": user["name"],
+        "status": "pending",  # pending, approved, rejected
+        "rejection_reason": None,
+        **deal_data.model_dump(),
+        "created_at": now
+    }
+    
+    await db.deal_submissions.insert_one(submission_doc)
+    
+    return {"message": "Deal submitted for review", "submission_id": deal_id}
+
+@api_router.get("/deals/submissions/my")
+async def get_my_submissions(user: dict = Depends(get_current_user)):
+    """Get user's own deal submissions"""
+    submissions = await db.deal_submissions.find(
+        {"submitted_by": user["id"]},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    return {"submissions": submissions}
+
+# ==================== Chatbot Routes ====================
+
+@api_router.post("/chatbot/message")
+async def chatbot_message(chat_msg: ChatMessage):
+    """AI chatbot for application questions"""
+    session_id = chat_msg.session_id or str(uuid.uuid4())
+    
+    response = await generate_chatbot_response(chat_msg.message, session_id)
+    
+    # Store chat history
+    chat_doc = {
+        "id": str(uuid.uuid4()),
+        "session_id": session_id,
+        "user_message": chat_msg.message,
+        "bot_response": response,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.chat_history.insert_one(chat_doc)
+    
+    return {
+        "response": response,
+        "session_id": session_id
+    }
+
+# ==================== Helpdesk Routes ====================
+
+@api_router.post("/helpdesk/ticket")
+async def create_ticket(ticket: HelpTicket, user: dict = Depends(get_current_user)):
+    """Create a new support ticket"""
+    ticket_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    
+    ticket_doc = {
+        "id": ticket_id,
+        "user_id": user["id"],
+        "user_email": user["email"],
+        "user_name": user["name"],
+        "subject": ticket.subject,
+        "message": ticket.message,
+        "category": ticket.category,
+        "status": "open",  # open, in_progress, resolved, closed
+        "responses": [],
+        "created_at": now,
+        "updated_at": now
+    }
+    
+    await db.support_tickets.insert_one(ticket_doc)
+    
+    return {"message": "Ticket created", "ticket_id": ticket_id}
+
+@api_router.get("/helpdesk/tickets/my")
+async def get_my_tickets(user: dict = Depends(get_current_user)):
+    """Get user's support tickets"""
+    tickets = await db.support_tickets.find(
+        {"user_id": user["id"]},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    return {"tickets": tickets}
+
+@api_router.get("/helpdesk/ticket/{ticket_id}")
+async def get_ticket(ticket_id: str, user: dict = Depends(get_current_user)):
+    """Get a specific ticket"""
+    ticket = await db.support_tickets.find_one(
+        {"id": ticket_id, "user_id": user["id"]},
+        {"_id": 0}
+    )
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return ticket
+
+# ==================== Admin Routes ====================
+
+@api_router.get("/admin/stats")
+async def get_admin_stats(admin: dict = Depends(get_admin_user)):
+    """Get admin dashboard statistics"""
+    total_users = await db.users.count_documents({})
+    pro_users = await db.users.count_documents({"is_pro": True})
+    total_deals = await db.deals.count_documents({})
+    pending_submissions = await db.deal_submissions.count_documents({"status": "pending"})
+    open_tickets = await db.support_tickets.count_documents({"status": "open"})
+    
+    # Get signups by day (last 30 days)
+    thirty_days_ago = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    recent_users = await db.users.find(
+        {"created_at": {"$gte": thirty_days_ago}},
+        {"_id": 0, "created_at": 1}
+    ).to_list(1000)
+    
+    # Group by date
+    signups_by_day = {}
+    for user in recent_users:
+        date = user["created_at"][:10]
+        signups_by_day[date] = signups_by_day.get(date, 0) + 1
+    
+    return {
+        "total_users": total_users,
+        "pro_users": pro_users,
+        "total_deals": total_deals,
+        "pending_submissions": pending_submissions,
+        "open_tickets": open_tickets,
+        "signups_by_day": signups_by_day
+    }
+
+@api_router.get("/admin/users")
+async def get_all_users(admin: dict = Depends(get_admin_user)):
+    """Get all users for admin management"""
+    users = await db.users.find(
+        {},
+        {"_id": 0, "password_hash": 0}
+    ).sort("created_at", -1).to_list(1000)
+    
+    return {"users": users}
+
+@api_router.put("/admin/user")
+async def update_user_admin(update: UserAdminUpdate, admin: dict = Depends(get_admin_user)):
+    """Admin update user (ban, upgrade to pro)"""
+    update_data = {}
+    if update.is_pro is not None:
+        update_data["is_pro"] = update.is_pro
+    if update.is_banned is not None:
+        update_data["is_banned"] = update.is_banned
+    
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No updates provided")
+    
+    result = await db.users.update_one(
+        {"id": update.user_id},
+        {"$set": update_data}
+    )
+    
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    return {"message": "User updated"}
+
+@api_router.get("/admin/submissions")
+async def get_pending_submissions(admin: dict = Depends(get_admin_user)):
+    """Get all deal submissions for review"""
+    submissions = await db.deal_submissions.find(
+        {},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    return {"submissions": submissions}
+
+@api_router.post("/admin/submissions/approve")
+async def approve_deal(approval: DealApproval, admin: dict = Depends(get_admin_user)):
+    """Approve or reject a deal submission"""
+    submission = await db.deal_submissions.find_one({"id": approval.deal_id}, {"_id": 0})
+    if not submission:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    
+    if approval.approved:
+        # Create the actual deal
+        deal_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        
+        deal_dict = {
+            "id": deal_id,
+            "name": submission["name"],
+            "description": submission["description"],
+            "original_price": submission["original_price"],
+            "deal_price": submission["deal_price"],
+            "category": submission["category"],
+            "is_lifetime": submission["is_lifetime"],
+            "website_url": submission["website_url"],
+            "features": submission.get("features", []),
+            "image_url": submission.get("image_url"),
+            "popularity": 0,
+            "submitted_by": submission["submitted_by"],
+            "created_at": now,
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=60)).isoformat()
+        }
+        
+        # Generate AI insights
+        insights = await generate_deal_insights(deal_dict)
+        deal_dict.update({
+            "roi_score": insights.get("roi_score", 70),
+            "ai_summary": insights.get("summary"),
+            "ai_pros": insights.get("pros", []),
+            "ai_cons": insights.get("cons", []),
+            "ai_target_audience": insights.get("target_audience"),
+            "ai_worth_buying": insights.get("worth_buying"),
+            "ai_best_use_cases": insights.get("best_use_cases", [])
+        })
+        
+        await db.deals.insert_one(deal_dict)
+        
+        # Update submission status
+        await db.deal_submissions.update_one(
+            {"id": approval.deal_id},
+            {"$set": {"status": "approved", "approved_deal_id": deal_id}}
+        )
+        
+        return {"message": "Deal approved and published", "deal_id": deal_id}
+    else:
+        # Reject the deal
+        await db.deal_submissions.update_one(
+            {"id": approval.deal_id},
+            {"$set": {"status": "rejected", "rejection_reason": approval.rejection_reason}}
+        )
+        
+        return {"message": "Deal rejected"}
+
+@api_router.delete("/admin/deal/{deal_id}")
+async def delete_deal_admin(deal_id: str, admin: dict = Depends(get_admin_user)):
+    """Admin delete a deal"""
+    result = await db.deals.delete_one({"id": deal_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    return {"message": "Deal deleted"}
+
+@api_router.put("/admin/deal/{deal_id}")
+async def edit_deal_admin(deal_id: str, deal_data: DealCreate, admin: dict = Depends(get_admin_user)):
+    """Admin edit a deal"""
+    existing = await db.deals.find_one({"id": deal_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    
+    update_data = deal_data.model_dump()
+    
+    # Regenerate AI insights if description changed
+    if update_data.get("description") != existing.get("description"):
+        insights = await generate_deal_insights({**existing, **update_data})
+        update_data.update({
+            "roi_score": insights.get("roi_score", existing.get("roi_score", 70)),
+            "ai_summary": insights.get("summary"),
+            "ai_pros": insights.get("pros", []),
+            "ai_cons": insights.get("cons", []),
+            "ai_target_audience": insights.get("target_audience"),
+            "ai_worth_buying": insights.get("worth_buying"),
+            "ai_best_use_cases": insights.get("best_use_cases", [])
+        })
+    
+    await db.deals.update_one({"id": deal_id}, {"$set": update_data})
+    
+    return {"message": "Deal updated"}
+
+@api_router.get("/admin/tickets")
+async def get_all_tickets(admin: dict = Depends(get_admin_user)):
+    """Get all support tickets"""
+    tickets = await db.support_tickets.find(
+        {},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    return {"tickets": tickets}
+
+@api_router.post("/admin/ticket/{ticket_id}/respond")
+async def respond_to_ticket(ticket_id: str, response: TicketResponse, admin: dict = Depends(get_admin_user)):
+    """Admin respond to a support ticket"""
+    ticket = await db.support_tickets.find_one({"id": ticket_id})
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    
+    response_doc = {
+        "id": str(uuid.uuid4()),
+        "admin_id": admin["id"],
+        "admin_name": admin["name"],
+        "response": response.response,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    
+    await db.support_tickets.update_one(
+        {"id": ticket_id},
+        {
+            "$push": {"responses": response_doc},
+            "$set": {"status": "in_progress", "updated_at": datetime.now(timezone.utc).isoformat()}
+        }
+    )
+    
+    return {"message": "Response sent"}
+
+@api_router.put("/admin/ticket/{ticket_id}/status")
+async def update_ticket_status(ticket_id: str, status: str, admin: dict = Depends(get_admin_user)):
+    """Update ticket status"""
+    if status not in ["open", "in_progress", "resolved", "closed"]:
+        raise HTTPException(status_code=400, detail="Invalid status")
+    
+    result = await db.support_tickets.update_one(
+        {"id": ticket_id},
+        {"$set": {"status": status, "updated_at": datetime.now(timezone.utc).isoformat()}}
+    )
+    
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    
+    return {"message": f"Ticket status updated to {status}"}
+
+# ==================== FAQ Routes ====================
+
+@api_router.get("/faq")
+async def get_faq():
+    """Get FAQ items"""
+    faqs = [
+        {
+            "id": "1",
+            "question": "What is SaaS Deals Intelligence Platform?",
+            "answer": "SaaS Deals Intelligence Platform is an AI-powered application that helps you discover, analyze, and decide on SaaS deals. Unlike traditional deal sites that just list products, we provide intelligent insights including ROI scores (0-100), pros & cons analysis, target audience recommendations, and 'Is it worth buying?' verdicts powered by GPT-5.2.",
+            "category": "general"
+        },
+        {
+            "id": "2",
+            "question": "Why do I need this platform?",
+            "answer": "Traditional deal sites leave you to research and evaluate deals yourself, which is time-consuming. Our platform uses AI to analyze every deal and provide actionable insights instantly. You'll know the ROI potential, who the deal is best for, and whether it's worth buying - saving hours of research time.",
+            "category": "general"
+        },
+        {
+            "id": "3",
+            "question": "Who uses this platform?",
+            "answer": "Our platform is designed for startup founders, marketers, freelancers, agencies, and indie hackers - anyone looking to find the best SaaS tools at discounted prices. Whether you're building a new startup or optimizing your existing tech stack, our AI insights help you make smarter purchasing decisions.",
+            "category": "general"
+        },
+        {
+            "id": "4",
+            "question": "How does the AI analysis work?",
+            "answer": "Our AI (powered by OpenAI GPT-5.2) analyzes each deal based on its features, pricing, category, and market positioning. It generates an ROI score (0-100), identifies pros and cons, determines the target audience, and provides a 'Worth Buying?' recommendation. The analysis is objective and data-driven.",
+            "category": "features"
+        },
+        {
+            "id": "5",
+            "question": "What's the difference between Free and Pro plans?",
+            "answer": "Free users can browse all deals, use basic filters, and view 5 AI insights per day with a 5-item watchlist limit. Pro members ($10/month or $99/year) get unlimited AI insights, the deal comparison tool, unlimited watchlist, early deal alerts, and priority support.",
+            "category": "pricing"
+        },
+        {
+            "id": "6",
+            "question": "Can I submit my own deals?",
+            "answer": "Yes! Registered users can submit deals they've found for inclusion in our platform. Submitted deals go through an admin review process to ensure quality and accuracy. Once approved, your deal will be published with full AI analysis.",
+            "category": "features"
+        },
+        {
+            "id": "7",
+            "question": "How does the deal comparison tool work?",
+            "answer": "The comparison tool lets you select up to 4 deals and view them side-by-side. Our AI generates a comparison table with pricing, features, and ROI scores, plus a winner recommendation based on overall value. It's perfect for choosing between similar tools.",
+            "category": "features"
+        },
+        {
+            "id": "8",
+            "question": "What are lifetime deals?",
+            "answer": "Lifetime deals are one-time purchases that give you permanent access to a SaaS product without recurring subscription fees. They typically offer significant savings over time. Our platform highlights lifetime deals and factors this into ROI calculations.",
+            "category": "general"
+        },
+        {
+            "id": "9",
+            "question": "How do I get support?",
+            "answer": "You can use our AI chatbot for instant answers to common questions, or submit a support ticket through the Helpdesk section for personalized assistance. Pro members receive priority support with faster response times.",
+            "category": "support"
+        },
+        {
+            "id": "10",
+            "question": "Is my payment information secure?",
+            "answer": "Yes, absolutely. We use Stripe for all payment processing, which is PCI-DSS compliant and used by millions of businesses worldwide. We never store your credit card information on our servers.",
+            "category": "pricing"
+        }
+    ]
+    
+    return {"faqs": faqs}
+
 # ==================== App Setup ====================
 
 app.include_router(api_router)
