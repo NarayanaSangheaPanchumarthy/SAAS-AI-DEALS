@@ -15,6 +15,11 @@ import Insights from "./pages/Insights";
 import Pricing from "./pages/Pricing";
 import Settings from "./pages/Settings";
 import PaymentSuccess from "./pages/PaymentSuccess";
+import FAQ from "./pages/FAQ";
+import Chatbot from "./pages/Chatbot";
+import SubmitDeal from "./pages/SubmitDeal";
+import Helpdesk from "./pages/Helpdesk";
+import AdminPanel from "./pages/AdminPanel";
 
 // Layout
 import DashboardLayout from "./components/layout/DashboardLayout";
@@ -29,6 +34,7 @@ function App() {
           <Route path="/login" element={<Auth mode="login" />} />
           <Route path="/register" element={<Auth mode="register" />} />
           <Route path="/payment-success" element={<PaymentSuccess />} />
+          <Route path="/faq" element={<FAQ />} />
 
           {/* Dashboard Routes (Protected) */}
           <Route path="/dashboard" element={<DashboardLayout />}>
@@ -40,6 +46,10 @@ function App() {
             <Route path="insights" element={<Insights />} />
             <Route path="pricing" element={<Pricing />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="chatbot" element={<Chatbot />} />
+            <Route path="submit-deal" element={<SubmitDeal />} />
+            <Route path="helpdesk" element={<Helpdesk />} />
+            <Route path="admin" element={<AdminPanel />} />
           </Route>
         </Routes>
       </BrowserRouter>
