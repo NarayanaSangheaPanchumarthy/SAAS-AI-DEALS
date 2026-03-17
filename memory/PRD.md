@@ -25,6 +25,8 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 - AuthContext for user state management
 - AI-powered deal analysis service
 - Stripe checkout integration
+- Admin panel for management
+- AI Chatbot for user assistance
 
 ## Implemented Features ✅
 
@@ -40,14 +42,31 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 - [x] User settings with interest preferences
 - [x] Stripe payment integration for Pro subscription
 
+### New Features (Jan 2026 - Phase 2)
+- [x] FAQ Section on landing page (what, why, who)
+- [x] Dedicated /faq page with search and category filters
+- [x] AI Chatbot (GPT-5.2 powered) for app questions
+- [x] Submit Deal form for user submissions
+- [x] Admin Panel with full capabilities:
+  - Approve/reject deal submissions
+  - Edit/delete any deal
+  - Manage users (view, ban, upgrade to Pro)
+  - View analytics (signups, deals viewed)
+  - Respond to support tickets
+- [x] Helpdesk for support tickets
+- [x] Admin role for nspios7799@gmail.com
+
 ### User Flows
-- [x] Landing page with value proposition
+- [x] Landing page with value proposition + FAQ
 - [x] User registration/login
 - [x] Dashboard deal discovery
 - [x] Deal detail viewing with AI insights
 - [x] Adding deals to watchlist
 - [x] Comparing multiple deals
 - [x] Upgrading to Pro via Stripe
+- [x] Submitting deals for approval
+- [x] Creating support tickets
+- [x] Chatting with AI Assistant
 
 ## Subscription Plans
 - **Free**: Browse deals, basic filters, 5 AI insights/day, 5 watchlist items
@@ -55,22 +74,52 @@ AI-powered web application that helps users discover, analyze, and decide on Saa
 - **Pro Yearly ($99/yr)**: Everything in monthly + 2 months free
 
 ## API Endpoints
-- `POST /api/auth/register` - User registration
+### Auth
+- `POST /api/auth/register` - User registration (admin auto-assigned for nspios7799@gmail.com)
 - `POST /api/auth/login` - User login
 - `GET /api/auth/me` - Get current user
 - `PUT /api/auth/preferences` - Update user preferences
+
+### Deals
 - `GET /api/deals` - List deals with filters
 - `GET /api/deals/:id` - Get deal detail
+- `POST /api/deals` - Create deal (admin)
 - `POST /api/deals/compare` - Compare multiple deals
 - `GET /api/deals/recommended` - Get AI recommendations
+- `POST /api/deals/submit` - Submit deal for approval
+- `GET /api/deals/submissions/my` - Get user's submissions
+
+### Watchlist
 - `GET/POST/DELETE /api/watchlist` - Watchlist CRUD
-- `GET /api/categories` - List categories
+
+### Chatbot & Support
+- `POST /api/chatbot/message` - AI chatbot conversation
+- `GET /api/faq` - Get FAQ items
+- `POST /api/helpdesk/ticket` - Create support ticket
+- `GET /api/helpdesk/tickets/my` - Get user's tickets
+
+### Admin
+- `GET /api/admin/stats` - Dashboard statistics
+- `GET /api/admin/users` - List all users
+- `PUT /api/admin/user` - Update user (ban, upgrade)
+- `GET /api/admin/submissions` - Get pending submissions
+- `POST /api/admin/submissions/approve` - Approve/reject deal
+- `DELETE /api/admin/deal/:id` - Delete deal
+- `PUT /api/admin/deal/:id` - Edit deal
+- `GET /api/admin/tickets` - Get all support tickets
+- `POST /api/admin/ticket/:id/respond` - Respond to ticket
+
+### Payments
 - `POST /api/payments/checkout` - Create Stripe checkout
 - `GET /api/payments/status/:sessionId` - Check payment status
 
+## Admin Access
+- Email: nspios7799@gmail.com
+- Auto-assigned admin role on registration
+- Full access to Admin Panel
+
 ## Backlog (P1 Features)
 - [ ] Email notifications (SendGrid/Resend integration)
-- [ ] AI chatbot for deal questions
 - [ ] Chrome extension for deal alerts
 - [ ] Community ratings and reviews
 - [ ] Trending score algorithm
