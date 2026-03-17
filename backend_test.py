@@ -645,16 +645,16 @@ class SaaSDealsAPITester:
         self.test_helpdesk_ticket()
         self.test_my_tickets()
         
-        # Test Admin Features (register admin user first)
+        # Test Admin Features (try to login with admin user)
         print("\n👑 Testing Admin Features...")
-        admin_success, admin_data = self.test_admin_registration()
+        admin_success = self.test_admin_login()
         if admin_success:
             self.test_admin_stats()
             self.test_admin_users_list()
             self.test_admin_submissions_list()
             self.test_admin_tickets_list()
         else:
-            print("⚠️  Admin registration failed, skipping admin tests")
+            print("⚠️  Admin login failed, skipping admin tests")
         
         return self.get_results()
 
