@@ -251,8 +251,13 @@ class TestAdminEndpoints:
         assert response.status_code == 200, f"Expected 200, got {response.status_code}"
         
         data = response.json()
-        assert isinstance(data, list), "Users should be a list"
-        print(f"✓ Admin users endpoint returns {len(data)} users")
+        # API returns {"users": [...]} format
+        if isinstance(data, dict) and "users" in data:
+            users = data["users"]
+        else:
+            users = data
+        assert isinstance(users, list), "Users should be a list"
+        print(f"✓ Admin users endpoint returns {len(users)} users")
     
     def test_admin_submissions(self, admin_token):
         """Test admin submissions endpoint"""
