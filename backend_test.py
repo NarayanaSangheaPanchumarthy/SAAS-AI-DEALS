@@ -441,18 +441,17 @@ class SaaSDealsAPITester:
             self.log_test("Tickets Data Valid", False, "Missing tickets data")
         return False
 
-    def test_admin_registration(self):
-        """Test admin user registration with admin email"""
+    def test_admin_login(self):
+        """Test admin user login with admin email"""
         admin_user = {
             "email": "nspios7799@gmail.com",
-            "password": "AdminPass123!",
-            "name": "Admin User"
+            "password": "AdminPass123!"
         }
         
         success, response = self.run_test(
-            "Admin User Registration",
+            "Admin User Login",
             "POST",
-            "auth/register",
+            "auth/login",
             200,
             data=admin_user
         )
@@ -461,11 +460,11 @@ class SaaSDealsAPITester:
             self.admin_token = response['access_token']
             # Check if user has admin privileges
             if response['user'].get('is_admin', False):
-                self.log_test("Admin Privileges Granted", True, "User has admin privileges")
-                return True, admin_user
+                self.log_test("Admin Privileges Verified", True, "User has admin privileges")
+                return True
             else:
-                self.log_test("Admin Privileges Granted", False, "User does not have admin privileges")
-        return False, admin_user
+                self.log_test("Admin Privileges Verified", False, "User does not have admin privileges")
+        return False
 
     def test_admin_stats(self):
         """Test admin dashboard statistics"""
